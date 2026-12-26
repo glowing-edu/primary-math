@@ -128,6 +128,16 @@
                 </button>
                 <span id="stage-number-badge" class="bg-sky-500 text-white font-black px-3 py-1 rounded-full text-sm shrink-0">階段 1</span>
                 <h2 id="stage-title" class="text-lg md:text-xl font-bold text-slate-700 truncate">10的組成與分解</h2>
+                <button id="voice-guidance-toggle" type="button" onclick="toggleGuidanceVoice()" aria-pressed="true"
+                    class="hidden bounce-btn shrink-0 border-2 text-[10px] md:text-xs font-black px-2.5 py-1.5 rounded-full items-center gap-1 transition">
+                    <i id="voice-guidance-icon" class="fa-solid fa-volume-high" aria-hidden="true"></i>
+                    <span id="voice-guidance-label">語音提示</span>
+                </button>
+                <button id="visual-guidance-toggle" type="button" onclick="toggleVisualGuidance()" aria-pressed="true"
+                    class="hidden bounce-btn shrink-0 border-2 text-[10px] md:text-xs font-black px-2.5 py-1.5 rounded-full items-center gap-1 transition">
+                    <i id="visual-guidance-icon" class="fa-solid fa-eye" aria-hidden="true"></i>
+                    <span id="visual-guidance-label">圖像提示</span>
+                </button>
             </div>
             <!-- This stage's question stats -->
             <div class="flex flex-col items-end gap-1">
@@ -290,6 +300,7 @@
         let currentQuestion = null;
         let score = 0;
         let currentHintSpeechText = "";
+        let currentGuidanceSpeechText = "";
         let answerLocked = false;
         let questionMissed = false;
         let questionHintUsed = false;
@@ -365,6 +376,142 @@
             if (currentHintSpeechText) {
                 speakCantonese(currentHintSpeechText);
             }
+        }
+
+        // --- PREP-STAGE VOICE GUIDANCE TOGGLE ---
+        // Prep stages (湊十/破十/平十) read each step aloud automatically.
+        // This switch only controls that automatic guidance; the hint drawer's
+        // replay button stays independent. The choice is remembered across
+        // questions, stages and page reloads.
+        const GUIDANCE_VOICE_STORAGE_KEY = 'primary-math-guidance-voice-v1';
+        const GUIDANCE_STAGE_IDS = [13, 14, 15];
+        let guidanceVoiceEnabled = true;
+
+        try {
+            guidanceVoiceEnabled = localStorage.getItem(GUIDANCE_VOICE_STORAGE_KEY) !== 'off';
+        } catch (err) {
+            // Storage may be unavailable (private mode); default to on.
+        }
+
+        function isGuidanceStage(stageId) {
+            return GUIDANCE_STAGE_IDS.includes(Number(stageId));
+        }
+
+        function updateGuidanceVoiceToggle() {
+            const btn = document.getElementById('voice-guidance-toggle');
+            if (!btn) return;
+            const show = isGuidanceStage(currentStage);
+            const icon = document.getElementById('voice-guidance-icon');
+            const label = document.getElementById('voice-guidance-label');
+
+            btn.classList.toggle('hidden', !show);
+            btn.classList.toggle('flex', show);
+            if (!show) return;
+
+            btn.setAttribute('aria-pressed', String(guidanceVoiceEnabled));
+            btn.setAttribute('aria-label', guidanceVoiceEnabled ? '關閉語音提示' : '開啟語音提示');
+            btn.className = `bounce-btn shrink-0 border-2 text-[10px] md:text-xs font-black px-2.5 py-1.5 rounded-full items-center gap-1 transition ${
+                guidanceVoiceEnabled
+                    ? 'flex bg-sky-100 border-sky-300 text-sky-700 hover:bg-sky-200'
+                    : 'flex bg-slate-100 border-slate-300 text-slate-500 hover:bg-slate-200'
+            }`;
+            if (icon) {
+                icon.className = `fa-solid ${guidanceVoiceEnabled ? 'fa-volume-high' : 'fa-volume-xmark'}`;
+            }
+            if (label) {
+                label.textContent = guidanceVoiceEnabled ? '語音提示' : '語音已關';
+            }
+        }
+
+        function speakGuidance(text) {
+            if (!guidanceVoiceEnabled || !text) return;
+            speakCantonese(text);
+        }
+
+        function toggleGuidanceVoice() {
+            guidanceVoiceEnabled = !guidanceVoiceEnabled;
+            try {
+                localStorage.setItem(GUIDANCE_VOICE_STORAGE_KEY, guidanceVoiceEnabled ? 'on' : 'off');
+            } catch (err) {
+                // Ignore storage failures; the in-memory choice still applies.
+            }
+            playSound('click');
+
+            if (!guidanceVoiceEnabled && 'speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+            }
+            updateGuidanceVoiceToggle();
+
+            if (guidanceVoiceEnabled && currentGuidanceSpeechText) {
+                setTimeout(() => {
+                    if (guidanceVoiceEnabled) {
+                        speakGuidance(currentGuidanceSpeechText);
+                    }
+                }, 100);
+            }
+        }
+
+        // --- VISUAL GUIDANCE TOGGLE (NON-VOICE STAGES) ---
+        // Stages whose diagram is an extra visual aid on top of the formula.
+        // Counting stages 6 and 9 are excluded because their pictures are the
+        // question itself, so hiding them would make the question unanswerable.
+        const VISUAL_GUIDANCE_STORAGE_KEY = 'primary-math-visual-guidance-v1';
+        const VISUAL_GUIDANCE_STAGE_IDS = [1, 2, 3, 4, 5, 7, 8, 10, 11, 12, 16];
+        let visualGuidanceEnabled = true;
+
+        try {
+            visualGuidanceEnabled = localStorage.getItem(VISUAL_GUIDANCE_STORAGE_KEY) !== 'off';
+        } catch (err) {
+            // Storage may be unavailable (private mode); default to visible.
+        }
+
+        function isVisualGuidanceStage(stageId) {
+            return VISUAL_GUIDANCE_STAGE_IDS.includes(Number(stageId));
+        }
+
+        function applyVisualGuidanceVisibility() {
+            const visualArea = document.getElementById('visual-area');
+            if (!visualArea) return;
+            const hide = isVisualGuidanceStage(currentStage) && !visualGuidanceEnabled;
+            visualArea.classList.toggle('hidden', hide);
+        }
+
+        function updateVisualGuidanceToggle() {
+            const btn = document.getElementById('visual-guidance-toggle');
+            if (!btn) return;
+            const show = isVisualGuidanceStage(currentStage);
+            const icon = document.getElementById('visual-guidance-icon');
+            const label = document.getElementById('visual-guidance-label');
+
+            btn.classList.toggle('hidden', !show);
+            btn.classList.toggle('flex', show);
+            if (!show) return;
+
+            btn.setAttribute('aria-pressed', String(visualGuidanceEnabled));
+            btn.setAttribute('aria-label', visualGuidanceEnabled ? '關閉圖像提示' : '開啟圖像提示');
+            btn.className = `bounce-btn shrink-0 border-2 text-[10px] md:text-xs font-black px-2.5 py-1.5 rounded-full items-center gap-1 transition ${
+                visualGuidanceEnabled
+                    ? 'flex bg-violet-100 border-violet-300 text-violet-700 hover:bg-violet-200'
+                    : 'flex bg-slate-100 border-slate-300 text-slate-500 hover:bg-slate-200'
+            }`;
+            if (icon) {
+                icon.className = `fa-solid ${visualGuidanceEnabled ? 'fa-eye' : 'fa-eye-slash'}`;
+            }
+            if (label) {
+                label.textContent = visualGuidanceEnabled ? '圖像提示' : '圖像已關';
+            }
+        }
+
+        function toggleVisualGuidance() {
+            visualGuidanceEnabled = !visualGuidanceEnabled;
+            try {
+                localStorage.setItem(VISUAL_GUIDANCE_STORAGE_KEY, visualGuidanceEnabled ? 'on' : 'off');
+            } catch (err) {
+                // Ignore storage failures; the in-memory choice still applies.
+            }
+            playSound('click');
+            applyVisualGuidanceVisibility();
+            updateVisualGuidanceToggle();
         }
 
         // --- GAME INIT & NAVIGATION ---
@@ -487,6 +634,8 @@
             if (badge) badge.innerText = `階段 ${stageOrder(stage.id)}`;
             if (title) title.innerText = stage.name;
             updateStageStats();
+            updateGuidanceVoiceToggle();
+            updateVisualGuidanceToggle();
         }
 
         function showLevelSelect() {
@@ -522,6 +671,7 @@
             answerLocked = false;
             questionMissed = false;
             questionHintUsed = false;
+            currentGuidanceSpeechText = "";
             setPointNote(false);
             hideHint();
             const formulaBox = document.getElementById('formula-container');
@@ -578,6 +728,8 @@
                     generateStage16(formulaBox, visualArea, optionsBox);
                     break;
             }
+
+            applyVisualGuidanceVisibility();
         }
 
         // --- STAGE 1: 10的組成與分解 ---
@@ -1357,10 +1509,11 @@
             requestAnimationFrame(() => layoutMakeTenDiagram());
 
             // Speak the instruction for this step after the new options render.
+            currentGuidanceSpeechText = prompt;
             setTimeout(() => {
                 const game = document.getElementById('game-screen');
                 if (currentQuestion === q && currentQuestion.step === step && game && !game.classList.contains('hidden')) {
-                    speakCantonese(prompt);
+                    speakGuidance(prompt);
                 }
             }, 350);
         }
@@ -1624,10 +1777,11 @@
 
             requestAnimationFrame(() => layoutBreakTenDiagram());
 
+            currentGuidanceSpeechText = prompt;
             setTimeout(() => {
                 const game = document.getElementById('game-screen');
                 if (currentQuestion === q && currentQuestion.step === step && game && !game.classList.contains('hidden')) {
-                    speakCantonese(prompt);
+                    speakGuidance(prompt);
                 }
             }, 350);
         }
@@ -1860,10 +2014,11 @@
 
             requestAnimationFrame(() => layoutPingTenDiagram());
 
+            currentGuidanceSpeechText = prompt;
             setTimeout(() => {
                 const game = document.getElementById('game-screen');
                 if (currentQuestion === q && currentQuestion.step === step && game && !game.classList.contains('hidden')) {
-                    speakCantonese(prompt);
+                    speakGuidance(prompt);
                 }
             }, 350);
         }
